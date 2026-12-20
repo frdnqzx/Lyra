@@ -729,9 +729,12 @@ public class AudioService extends MediaBrowserServiceCompat {
     }
 
     private void updateNotification() {
+        long t0 = System.nanoTime();
         if (notificationCreated) {
             getNotificationManager().notify(NOTIFICATION_ID, buildNotification());
         }
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        if (ms > 30) android.util.Log.d("LYRA_NATIVE", "updateNotification " + ms + "ms");
     }
 
     private void enterPlayingState() {
@@ -816,6 +819,13 @@ public class AudioService extends MediaBrowserServiceCompat {
      *  - https://9to5google.com/2020/08/02/android-11-lockscreen-art/
      */
     synchronized void setMetadata(MediaMetadataCompat mediaMetadata) {
+        long t0 = System.nanoTime();
+        setMetadataImpl(mediaMetadata);
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        if (ms > 30) android.util.Log.d("LYRA_NATIVE", "setMetadata " + ms + "ms");
+    }
+
+    private void setMetadataImpl(MediaMetadataCompat mediaMetadata) {
         String artCacheFilePath = mediaMetadata.getString("artCacheFile");
         if (artCacheFilePath != null) {
             // Load local files and network images, cached in files

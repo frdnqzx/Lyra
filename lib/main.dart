@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +54,17 @@ Future<void> main() async {
       artDownscaleHeight: 300,
     ),
   );
+
+  // Detak: kalau thread Dart sendiri tertahan, selisih waktunya akan terlihat
+  final hbWatch = Stopwatch()..start();
+  var hbLast = 0;
+  Timer.periodic(const Duration(milliseconds: 50), (_) {
+    final now = hbWatch.elapsedMilliseconds;
+    if (now - hbLast > 250) {
+      debugPrint('[HEARTBEAT] thread Dart tertahan ${now - hbLast}ms');
+    }
+    hbLast = now;
+  });
 
   // Log frame yang lebih dari 100 ms (penanda freeze)
   WidgetsBinding.instance.addTimingsCallback((timings) {

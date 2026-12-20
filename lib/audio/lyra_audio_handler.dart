@@ -501,7 +501,9 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
 
     try {
       // Seek baru otomatis menggantikan muat sebelumnya (hanya yang terbaru menang)
+      final seekSw = Stopwatch()..start();
       await _player.seek(Duration.zero, index: target);
+      debugPrint('[TIMING] seek ke indeks $target selesai ${seekSw.elapsedMilliseconds}ms');
     } on PlayerInterruptedException {
       return; // digantikan seek yang lebih baru
     } catch (e) {
