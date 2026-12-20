@@ -255,6 +255,8 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
     if (initialIndex < 0 || initialIndex >= songs.length) initialIndex = 0;
 
     final currentGen = ++_queueGen;
+    final sw = Stopwatch()..start();
+    debugPrint('[TIMING] Gen $currentGen: tap diterima (${songs.length} lagu)');
     debugPrint('[QUEUE] Request Gen $currentGen received');
 
     // 1. Bersihkan state navigasi lama
@@ -269,6 +271,7 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       await _sessionInitFuture;
       await _modesInitFuture;
+      debugPrint('[TIMING] Gen $currentGen: session+modes siap ${sw.elapsedMilliseconds}ms');
 
       if (currentGen != _queueGen) return;
       _currentAlbumIds = albumIds ?? {};
@@ -293,8 +296,11 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
         return AudioSource.file(s.path);
       }).toList();
 
+      debugPrint('[TIMING] Gen $currentGen: item+sumber dibuat ${sw.elapsedMilliseconds}ms');
+
       // 2. UPDATE UI SEGERA (Judul & Sampul)
       mediaItem.add(_withCachedArt(mediaItems[initialIndex]));
+      debugPrint('[TIMING] Gen $currentGen: mediaItem.add selesai ${sw.elapsedMilliseconds}ms');
 
       // 3. JANGAN PAUSE MANUAL! Biarkan setAudioSources mengambil alih.
       if (currentGen != _queueGen) return;
@@ -307,6 +313,7 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
         preload: false,
       );
 
+      debugPrint('[TIMING] Gen $currentGen: setAudioSources selesai ${sw.elapsedMilliseconds}ms');
       if (currentGen != _queueGen) return;
 
       // Samakan antrean UI dengan isi player (1 lagu) supaya indeks cocok
@@ -320,6 +327,8 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
           debugPrint('Play error: $e');
         }),
       );
+
+      debugPrint('[TIMING] Gen $currentGen: play() dipanggil ${sw.elapsedMilliseconds}ms');
 
       // 5. Kirim antrean 700+ lagu ke Android secara BACKGROUND
       // Ini mencegah lag saat memuat daftar lagu
@@ -358,6 +367,8 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
     await Future.delayed(const Duration(milliseconds: 300));
     if (gen != _queueGen) return;
 
+    final fsw = Stopwatch()..start();
+    debugPrint('[TIMING] Gen $gen: mulai isi sisa antrean');
     _mutatingQueue = true;
     try {
       if (initial < sources.length - 1) {
@@ -368,7 +379,9 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
         await _player.insertAudioSources(0, sources.sublist(0, initial));
       }
       if (gen != _queueGen) return;
+      debugPrint('[TIMING] Gen $gen: sumber audio ditambah ${fsw.elapsedMilliseconds}ms');
       queue.add(items);
+      debugPrint('[TIMING] Gen $gen: queue.add(items) selesai ${fsw.elapsedMilliseconds}ms');
     } catch (e) {
       debugPrint('[QUEUE] Gagal isi sisa antrean Gen $gen: $e');
     } finally {

@@ -54,6 +54,18 @@ Future<void> main() async {
     ),
   );
 
+  // Log frame yang lebih dari 100 ms (penanda freeze)
+  WidgetsBinding.instance.addTimingsCallback((timings) {
+    for (final t in timings) {
+      final ms = t.totalSpan.inMilliseconds;
+      if (ms > 100) {
+        debugPrint(
+          '[JANK] frame ${ms}ms (build ${t.buildDuration.inMilliseconds}ms, raster ${t.rasterDuration.inMilliseconds}ms)',
+        );
+      }
+    }
+  });
+
   runApp(
     ProviderScope(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
