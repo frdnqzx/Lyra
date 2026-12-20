@@ -30,8 +30,49 @@ class MainActivity : AudioServiceActivity() {
     private var pendingWriteIntentSender: android.content.IntentSender? = null
     private var pendingWriteUri: Uri? = null
 
+    // DIAGNOSA: bila thread utama macet > 300 ms, catat stack-nya ke Logcat
+    // (tag LYRA_STALL) supaya kelihatan kode apa yang sedang berjalan.
+    private fun startStallWatchdog() {
+        if (watchdogStarted) return
+        watchdogStarted = true
+        val looper = android.os.Looper.getMainLooper()
+        val handler = android.os.Handler(looper)
+        val mainThread = looper.thread
+        Thread {
+            while (true) {
+                val ran = java.util.concurrent.CountDownLatch(1)
+                val posted = System.nanoTime()
+                handler.post { ran.countDown() }
+                var sample = 0
+                while (!ran.await(250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    sample++
+                    val frames = mainThread.stackTrace
+                    android.util.Log.d("LYRA_STALL", "== macet sampel #$sample ==")
+                    for (f in frames.take(14)) {
+                        android.util.Log.d("LYRA_STALL", "   at $f")
+                    }
+                }
+                if (sample > 0) {
+                    val ms = (System.nanoTime() - posted) / 1000000L
+                    android.util.Log.d("LYRA_STALL", "== bebas setelah ${ms}ms ==")
+                }
+                Thread.sleep(100)
+            }
+        }.apply {
+            isDaemon = true
+            name = "lyra-stall-watchdog"
+            start()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var watchdogStarted = false
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        startStallWatchdog()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "getSongs") {
