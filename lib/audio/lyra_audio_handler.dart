@@ -244,6 +244,22 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
     _broadcastState(event);
   }
 
+  // Antrean yang sedang aktif identik dengan daftar yang diminta?
+  bool _isSameQueue(List<Song> songs, String? sourceType, String? sourceName) {
+    final q = queue.value;
+    if (_mutatingQueue || q.isEmpty || q.length != songs.length) return false;
+    if (_player.effectiveIndices.length != songs.length) return false;
+    final ex = q.first.extras;
+    if (ex?['sourceType'] != (sourceType ?? 'Unknown') ||
+        ex?['sourceName'] != (sourceName ?? 'Unknown')) {
+      return false;
+    }
+    for (var i = 0; i < songs.length; i++) {
+      if (q[i].id != songs[i].path) return false;
+    }
+    return true;
+  }
+
   Future<void> playQueue(
     List<Song> songs,
     int initialIndex, {
@@ -253,6 +269,16 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
   }) async {
     if (songs.isEmpty) return;
     if (initialIndex < 0 || initialIndex >= songs.length) initialIndex = 0;
+
+    // Jalur cepat: daftar sama, cukup lompat ke lagu tujuan. Mengganti seluruh
+    // playlist di pemutar (setAudioSources) makan ~2 detik untuk 700+ lagu.
+    if (_isSameQueue(songs, sourceType, sourceName)) {
+      ++_queueGen;
+      debugPrint('[TIMING] antrean sama, lompat ke indeks $initialIndex');
+      _jumpTo(initialIndex);
+      unawaited(play());
+      return;
+    }
 
     final currentGen = ++_queueGen;
     final sw = Stopwatch()..start();
