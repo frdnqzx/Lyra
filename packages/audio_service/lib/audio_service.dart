@@ -1115,8 +1115,11 @@ class AudioService {
         _loadAllArtwork(queue);
       }
       try {
-        await _platform.setQueue(SetQueueRequest(
-            queue: queue.map((item) => item._toMessage()).toList()));
+        // LYRA: antrean tidak lagi dikirim ke MediaSession Android. Mengirim
+        // 700+ item (serialisasi + raw2queue + setQueue di UI thread) membuat
+        // UI freeze tiap ganti antrean. Notifikasi tidak butuh antrean ini.
+        // Konsekuensi: Android Auto / controller eksternal tidak melihat antrean.
+        await Future<void>.value();
       } catch (e) {
         _asyncError.add(e);
       }
