@@ -10,8 +10,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
+  // Mengirim ratusan sumber audio ke native player sebelum memutar lagu
+  // pertama menahan respons tap pada halaman Songs. Untuk antrean besar,
+  // mulai dari satu lagu dahulu lalu lengkapi antrean setelah audio berjalan.
+  static const int _deferredQueueThreshold = 100;
   final AudioPlayer _player = AudioPlayer(useLazyPreparation: true);
   final OnAudioQuery _audioQuery = OnAudioQuery();
+  final Stopwatch _playWatch = Stopwatch();
   late final Future<void> _sessionInitFuture;
   late final Future<void> _modesInitFuture;
   late final StreamSubscription<PlaybackEvent> _playbackSub;
@@ -267,8 +272,12 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
     _mutatingQueue = true;
 
     try {
+      _playWatch
+        ..reset()
+        ..start();
       await _sessionInitFuture;
       await _modesInitFuture;
+      debugPrint('[PLAY] sesi siap @ ${_playWatch.elapsedMilliseconds} ms');
 
       if (currentGen != _queueGen) return;
       _currentAlbumIds = albumIds ?? {};
@@ -296,13 +305,28 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
       // 2. UPDATE UI SEGERA (Judul & Sampul)
       mediaItem.add(_withCachedArt(mediaItems[initialIndex]));
 
-      // 3. JANGAN PAUSE MANUAL! Biarkan setAudioSources mengambil alih.
+      // 3. Untuk daftar besar, jangan serialisasi seluruh sumber audio ke
+      // Android sebelum lagu pertama mulai. Ini terutama terasa pada Songs
+      // dengan ratusan lagu saat aplikasi baru dibuka.
       if (currentGen != _queueGen) return;
-
-      await _player.setAudioSources(
-        audioSources,
-        initialIndex: initialIndex,
-        preload: false,
+      final deferQueueBuild = songs.length >= _deferredQueueThreshold;
+      if (deferQueueBuild) {
+        // Kosongkan antrean lama agar aksi tap berikutnya tidak melompat ke
+        // sumber audio dari antrean sebelumnya saat antrean baru dilengkapi.
+        queue.add(const []);
+        await _player.setAudioSource(
+          audioSources[initialIndex],
+          preload: false,
+        );
+      } else {
+        await _player.setAudioSources(
+          audioSources,
+          initialIndex: initialIndex,
+          preload: false,
+        );
+      }
+      debugPrint(
+        '[PLAY] sumber awal siap @ ${_playWatch.elapsedMilliseconds} ms',
       );
 
       if (currentGen != _queueGen) return;
@@ -316,13 +340,20 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
         }),
       );
 
-      // 5. Kirim antrean 700+ lagu ke Android secara BACKGROUND
-      // Ini mencegah lag saat memuat daftar lagu
-      unawaited(() async {
-        queue.add(mediaItems);
-        _fetchAndUpdateArtwork(mediaItems[initialIndex]);
-        unawaited(_prefetchAllArt(mediaItems, initialIndex));
-      }());
+      // 5. Antrean besar dilengkapi sesudah pemutaran dikonfirmasi. Antrean
+      // kecil tetap tersedia langsung seperti sebelumnya.
+      if (deferQueueBuild) {
+        unawaited(
+          _completeDeferredQueue(
+            generation: currentGen,
+            audioSources: audioSources,
+            initialIndex: initialIndex,
+            mediaItems: mediaItems,
+          ),
+        );
+      } else {
+        _publishQueue(mediaItems, initialIndex, currentGen);
+      }
     } on PlayerInterruptedException {
       // Jika request ini bukan yang terbaru, abaikan interupsinya.
       if (currentGen == _queueGen) {
@@ -342,6 +373,70 @@ class LyraAudioHandler extends BaseAudioHandler with SeekHandler {
         _mutatingQueue = false;
       }
     }
+  }
+
+  Future<void> _completeDeferredQueue({
+    required int generation,
+    required List<AudioSource> audioSources,
+    required int initialIndex,
+    required List<MediaItem> mediaItems,
+  }) async {
+    try {
+      // Menunggu sampai perintah play benar-benar diterima native player.
+      // Dengan begitu penambahan ratusan item tidak berada di jalur kritis
+      // sebelum suara pertama keluar.
+      await _player.playerStateStream.firstWhere(
+        (state) =>
+            state.playing && state.processingState == ProcessingState.ready,
+      );
+      if (generation != _queueGen) return;
+
+      _mutatingQueue = true;
+      try {
+        // Lagu aktif mula-mula berada pada indeks 0. Sisipkan lagu-lagu
+        // sebelumnya lalu tambahkan yang sesudahnya supaya urutan antrean
+        // tetap persis sama dengan daftar Songs.
+        if (initialIndex > 0) {
+          await _player.insertAudioSources(
+            0,
+            audioSources.sublist(0, initialIndex),
+          );
+        }
+        if (generation != _queueGen) return;
+
+        if (initialIndex + 1 < audioSources.length) {
+          await _player.addAudioSources(audioSources.sublist(initialIndex + 1));
+        }
+        if (generation != _queueGen) return;
+
+        _publishQueue(mediaItems, initialIndex, generation);
+      } finally {
+        _mutatingQueue = false;
+      }
+    } on PlayerInterruptedException {
+      // Permintaan putar baru mengambil alih antrean lama.
+    } catch (e) {
+      if (generation == _queueGen) {
+        debugPrint('[QUEUE] Gagal melengkapi antrean: $e');
+      }
+    } finally {
+      if (generation == _queueGen) _resyncCurrent();
+    }
+  }
+
+  void _publishQueue(
+    List<MediaItem> mediaItems,
+    int initialIndex,
+    int generation,
+  ) {
+    if (generation != _queueGen) return;
+    queue.add(mediaItems);
+    _fetchAndUpdateArtwork(mediaItems[initialIndex]);
+    Future.delayed(const Duration(seconds: 3), () {
+      if (generation == _queueGen) {
+        unawaited(_prefetchAllArt(mediaItems, initialIndex));
+      }
+    });
   }
 
   // Sinkronkan mediaItem + state dengan posisi pemutar saat ini

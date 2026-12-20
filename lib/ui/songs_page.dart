@@ -748,28 +748,49 @@ class SongsPageState extends ConsumerState<SongsPage> {
                         ),
                         onTap: () async {
                           final handler = audioHandler as LyraAudioHandler;
-                          handler.playQueue(
-                            _displayedSongs
-                                .map(
-                                  (s) => Song(
-                                    id: s.id,
-                                    title: s.title,
-                                    artist: s.artist,
-                                    album: s.album,
-                                    path: s.path,
-                                    durationMs: s.durationMs,
-                                    addedAt: DateTime.now(),
-                                  ),
-                                )
-                                .toList(),
-                            index,
-                            albumIds: {
-                              for (var s in _displayedSongs)
-                                s.path: s.albumId.toString(),
-                            },
-                            sourceType: 'Songs',
-                            sourceName: 'Semua Lagu',
-                          );
+                          final currentQueue = handler.queue.value;
+
+                          // Cek apakah antrean saat ini isinya sama persis dengan _displayedSongs
+                          var sameQueue =
+                              currentQueue.length == _displayedSongs.length;
+                          if (sameQueue) {
+                            for (var i = 0; i < _displayedSongs.length; i++) {
+                              if (currentQueue[i].id !=
+                                  _displayedSongs[i].path) {
+                                sameQueue = false;
+                                break;
+                              }
+                            }
+                          }
+
+                          if (sameQueue) {
+                            // Antrean sudah sama -> cukup lompat, JANGAN buat ExoPlayer baru
+                            handler.skipToQueueItem(index);
+                          } else {
+                            // Antrean beda (album lain, sort lain, dsb) -> bangun ulang seperti biasa
+                            handler.playQueue(
+                              _displayedSongs
+                                  .map(
+                                    (s) => Song(
+                                      id: s.id,
+                                      title: s.title,
+                                      artist: s.artist,
+                                      album: s.album,
+                                      path: s.path,
+                                      durationMs: s.durationMs,
+                                      addedAt: DateTime.now(),
+                                    ),
+                                  )
+                                  .toList(),
+                              index,
+                              albumIds: {
+                                for (var s in _displayedSongs)
+                                  s.path: s.albumId.toString(),
+                              },
+                              sourceType: 'Songs',
+                              sourceName: 'Semua Lagu',
+                            );
+                          }
                           widget.onPlayTriggered?.call();
                         },
                       ),
