@@ -57,9 +57,12 @@ class _PlayerPageState extends State<PlayerPage> {
         format: ArtworkFormat.JPEG,
       );
       if (artwork != null) {
+        // Perkecil ke 32 px: pewarnaan di thread utama jauh lebih ringan
+        final csw = Stopwatch()..start();
         final scheme = await ColorScheme.fromImageProvider(
-          provider: MemoryImage(artwork),
+          provider: ResizeImage(MemoryImage(artwork), width: 32),
         );
+        debugPrint('[TIMING] warna album $albumId (halaman player) ${csw.elapsedMilliseconds}ms');
         final color = scheme.primary;
         _colorCache[albumId] = color;
         return color;

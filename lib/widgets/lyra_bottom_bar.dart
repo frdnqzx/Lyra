@@ -725,6 +725,11 @@ class _AlbumGradientContainerState extends State<AlbumGradientContainer> {
   }
 
   Future<void> _extract(int id) async {
+    // Tunda sebentar supaya tidak berebut CPU dengan perpindahan lagu, dan
+    // lewati bila lagu sudah berganti lagi (tap beruntun).
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted || widget.albumId != id) return;
+
     List<Color> result = _fallback;
     try {
       final bytes = await OnAudioQuery().queryArtwork(
@@ -734,10 +739,13 @@ class _AlbumGradientContainerState extends State<AlbumGradientContainer> {
         quality: 80,
       );
       if (bytes != null && bytes.isNotEmpty) {
+        // Perkecil ke 32 px: pewarnaan di thread utama jauh lebih ringan
+        final csw = Stopwatch()..start();
         final scheme = await ColorScheme.fromImageProvider(
-          provider: MemoryImage(bytes),
+          provider: ResizeImage(MemoryImage(bytes), width: 32),
           brightness: Brightness.dark,
         );
+        debugPrint('[TIMING] warna album $id (mini player) ${csw.elapsedMilliseconds}ms');
         final hsl = HSLColor.fromColor(scheme.primary);
         final sat = hsl.saturation.clamp(0.35, 0.75).toDouble();
         result = [
